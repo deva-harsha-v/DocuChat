@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+venv/
+.env
+chroma_db/*
+!chroma_db/.gitkeep
+uploads/*
+!uploads/.gitkeep

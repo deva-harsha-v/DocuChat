@@ -1,0 +1,1125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DocuChat — Local RAG</title>
+<link rel="icon" type="image/png" href="{{ url_for('static', filename='img/logo.png') }}">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0d1b2e;
+    --surface: #142a45;
+    --surface2: #1b3a5c;
+    --surface-raised: #1d3f64;
+    --border: #28456a;
+    --border-strong: #3a5e85;
+    --text: #f4f1f8;
+    --text-sec: #b9c6da;
+    --text-muted: #84939f;
+    --accent: #eb96ff;
+    --accent-strong: #d472f2;
+    --accent-bg: #2a2050;
+    --accent-border: #5a4480;
+    --teal: #4fd1c5;
+    --success: #4fd1c5;
+    --success-bg: #12354a;
+    --warn: #f9d4e0;
+    --warn-bg: #4a3a1f;
+    --danger: #ff9eb8;
+    --danger-bg: #4a1f33;
+    --radius: 10px;
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: linear-gradient(160deg, #193153 0%, #15314f 38%, #0b5777 68%, #b15ec9 92%, #eb96ff 100%);
+    background-attachment: fixed;
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── Header ── */
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    height: 60px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-icon {
+    width: 34px; height: 34px;
+    flex-shrink: 0;
+  }
+  .brand-icon img {
+    width: 100%; height: 100%;
+    object-fit: contain;
+    display: block;
+  }
+  .brand-text .logo { font-size: 15px; font-weight: 700; letter-spacing: -0.2px; line-height: 1.2; }
+  .brand-text .logo span { color: var(--accent); }
+  .brand-text .tagline { font-size: 11px; color: var(--text-muted); }
+
+  .header-meta { display: flex; align-items: center; gap: 10px; }
+  .meta-pill {
+    font-size: 11px;
+    padding: 5px 10px;
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    background: var(--surface2);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-sec);
+  }
+  .meta-pill b { color: var(--text); font-weight: 600; }
+  .dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--text-muted);
+  }
+  .dot.green { background: var(--success); box-shadow: 0 0 6px var(--success); }
+  .dot.red { background: var(--danger); }
+
+  /* ── Layout ── */
+  .layout {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  /* ── Sidebar (narrower, lower visual weight) ── */
+  aside {
+    width: 240px;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+  .sidebar-section {
+    padding: 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .sidebar-label {
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 10px;
+  }
+
+  /* Upload zone */
+  .upload-zone {
+    border: 1.5px dashed var(--border-strong);
+    border-radius: var(--radius);
+    padding: 22px 14px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.15s;
+    background: var(--surface2);
+  }
+  .upload-zone:hover, .upload-zone.dragover {
+    border-color: var(--accent);
+    background: var(--accent-bg);
+    transform: translateY(-1px);
+  }
+  .upload-icon {
+    width: 34px; height: 34px;
+    margin: 0 auto 8px;
+    border-radius: 50%;
+    background: var(--accent-bg);
+    border: 1px solid var(--accent-border);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 15px;
+    color: var(--accent);
+  }
+  .upload-zone p { font-size: 12.5px; color: var(--text-sec); }
+  .upload-zone strong { color: var(--accent); }
+  .upload-sub { font-size: 11px; margin-top: 4px; color: var(--text-muted); }
+  #file-input { display: none; }
+
+  /* Upload progress */
+  .upload-progress { margin-top: 10px; display: none; }
+  .progress-bar {
+    height: 5px;
+    background: var(--border);
+    border-radius: 3px;
+    overflow: hidden;
+    margin-bottom: 5px;
+  }
+  .progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--teal), var(--accent));
+    width: 0%;
+    transition: width 0.3s;
+    border-radius: 3px;
+  }
+  .progress-text { font-size: 11.5px; color: var(--text-muted); }
+
+  /* Document list */
+  .doc-list { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+  .doc-card {
+    padding: 10px;
+    border-radius: var(--radius);
+    cursor: pointer;
+    border: 1px solid var(--border);
+    background: var(--surface2);
+    transition: background 0.12s, border-color 0.12s;
+  }
+  .doc-card:hover { border-color: var(--border-strong); }
+  .doc-card.active { background: var(--accent-bg); border-color: var(--accent-border); }
+  .doc-card-top { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .doc-icon {
+    width: 28px; height: 28px;
+    background: var(--danger-bg);
+    border-radius: 7px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 13px;
+    flex-shrink: 0;
+  }
+  .doc-name {
+    flex: 1; min-width: 0;
+    font-size: 12.5px; font-weight: 600;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .doc-delete {
+    opacity: 0;
+    background: none; border: none; cursor: pointer;
+    color: var(--text-muted); font-size: 14px; padding: 2px; line-height: 1;
+    transition: opacity 0.1s, color 0.1s;
+  }
+  .doc-card:hover .doc-delete { opacity: 1; }
+  .doc-delete:hover { color: var(--danger); }
+  .doc-meta-row { display: flex; gap: 10px; font-size: 10.5px; color: var(--text-muted); padding-left: 36px; }
+  .doc-badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 10px; color: var(--success);
+    margin-left: 36px;
+  }
+
+  .empty-docs {
+    padding: 20px 14px;
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 12.5px;
+    line-height: 1.6;
+  }
+
+  /* Filter badge */
+  .filter-bar {
+    padding: 10px 24px;
+    border-bottom: 1px solid var(--border);
+    display: none;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-sec);
+    background: var(--accent-bg);
+  }
+  .filter-bar.visible { display: flex; }
+  .filter-badge {
+    background: var(--accent);
+    color: #193153;
+    padding: 2px 8px;
+    border-radius: 12px;
+    font-weight: 500;
+    max-width: 220px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .clear-filter {
+    margin-left: auto;
+    background: none; border: none; cursor: pointer;
+    color: var(--accent); font-size: 12px; font-weight: 500;
+  }
+  .clear-filter:hover { text-decoration: underline; }
+
+  /* ── Chat area: now the dominant region ── */
+  .chat-area {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--bg);
+  }
+
+  .messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 28px 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+  }
+
+  /* Empty state with suggested questions */
+  .welcome {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    color: var(--text-sec);
+    gap: 6px;
+    padding: 40px;
+  }
+  .welcome-icon {
+    width: 52px; height: 52px;
+    border-radius: 16px;
+    background: linear-gradient(135deg, var(--accent-bg), var(--surface2));
+    border: 1px solid var(--accent-border);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 24px;
+    margin-bottom: 6px;
+  }
+  .welcome h2 { font-size: 20px; font-weight: 700; color: var(--text); }
+  .welcome p { font-size: 13.5px; line-height: 1.6; max-width: 380px; }
+  .suggested {
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
+    margin-top: 18px; max-width: 460px;
+  }
+  .suggested-chip {
+    font-size: 12.5px;
+    padding: 8px 14px;
+    border-radius: 20px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--text-sec);
+    cursor: pointer;
+    transition: border-color 0.12s, color 0.12s, transform 0.12s;
+  }
+  .suggested-chip:hover { border-color: var(--accent); color: var(--text); transform: translateY(-1px); }
+  .suggested-chip:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  /* Message rows */
+  .message { display: flex; gap: 10px; max-width: 760px; }
+  .message.user { flex-direction: row-reverse; align-self: flex-end; }
+  .message.assistant { align-self: flex-start; max-width: 80%; }
+
+  .avatar {
+    width: 30px; height: 30px;
+    border-radius: 9px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 13px;
+    flex-shrink: 0;
+    font-weight: 600;
+  }
+  .avatar.user { background: var(--accent); color: #193153; font-size: 12px; }
+  .avatar.bot { background: linear-gradient(135deg, var(--accent-bg), var(--surface2)); border: 1px solid var(--border); }
+
+  .msg-col { display: flex; flex-direction: column; min-width: 0; }
+  .message.user .msg-col { align-items: flex-end; }
+
+  .msg-timestamp {
+    font-size: 10.5px;
+    color: var(--text-muted);
+    margin-bottom: 4px;
+    padding: 0 2px;
+  }
+
+  /* Card-style bubble with elevation */
+  .bubble {
+    padding: 13px 16px;
+    border-radius: 14px;
+    font-size: 14px;
+    line-height: 1.65;
+  }
+  .message.user .bubble {
+    background: var(--accent);
+    color: #193153;
+    border-bottom-right-radius: 4px;
+  }
+  .message.assistant .bubble {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-bottom-left-radius: 4px;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.18);
+  }
+
+  /* Confidence bar */
+  .confidence-row {
+    display: flex; align-items: center; gap: 8px;
+    margin-top: 10px; padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  .confidence-label { font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+  .confidence-track {
+    flex: 1; height: 6px; border-radius: 4px; background: var(--surface2); overflow: hidden;
+  }
+  .confidence-fill { height: 100%; border-radius: 4px; transition: width 0.4s; }
+  .confidence-fill.conf-high { background: var(--success); }
+  .confidence-fill.conf-mid  { background: var(--accent); }
+  .confidence-fill.conf-low  { background: var(--danger); }
+  .confidence-tag {
+    font-size: 10.5px; font-weight: 600; white-space: nowrap;
+    padding: 2px 8px; border-radius: 10px;
+  }
+  .confidence-tag.conf-high { color: var(--success); background: var(--success-bg); }
+  .confidence-tag.conf-mid  { color: var(--accent); background: var(--accent-bg); }
+  .confidence-tag.conf-low  { color: var(--danger); background: var(--danger-bg); }
+
+  /* Expandable sources */
+  .sources-toggle {
+    display: flex; align-items: center; gap: 6px;
+    margin-top: 8px;
+    font-size: 11.5px; color: var(--text-sec);
+    cursor: pointer; user-select: none;
+    background: none; border: none; padding: 0;
+  }
+  .sources-toggle .chev { transition: transform 0.15s; font-size: 10px; }
+  .sources-toggle.open .chev { transform: rotate(90deg); }
+  .sources-list { display: none; flex-direction: column; gap: 4px; margin-top: 6px; }
+  .sources-list.open { display: flex; }
+  .source-row {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 12px; color: var(--text-sec);
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 10px;
+  }
+  .source-row .src-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .source-row .src-open {
+    font-size: 11px; color: var(--accent); cursor: pointer; background: none; border: none;
+    font-weight: 600; flex-shrink: 0;
+  }
+  .source-row .src-open:hover { text-decoration: underline; }
+
+  /* Response toolbar */
+  .msg-toolbar {
+    display: flex; gap: 4px;
+    margin-top: 8px;
+  }
+  .tb-btn {
+    background: none; border: none; cursor: pointer;
+    color: var(--text-muted);
+    font-size: 12px;
+    padding: 4px 7px;
+    border-radius: 6px;
+    transition: background 0.1s, color 0.1s;
+  }
+  .tb-btn:hover { background: var(--surface2); color: var(--text); }
+  .tb-btn.active-up { color: var(--success); }
+  .tb-btn.active-down { color: var(--danger); }
+
+  /* Typing indicator with phase text */
+  .typing-bubble { display: flex; align-items: center; gap: 10px; }
+  .typing { display: flex; gap: 4px; align-items: center; }
+  .typing span {
+    width: 6px; height: 6px;
+    background: var(--text-muted);
+    border-radius: 50%;
+    animation: bounce 1.2s infinite;
+  }
+  .typing span:nth-child(2) { animation-delay: 0.2s; }
+  .typing span:nth-child(3) { animation-delay: 0.4s; }
+  @keyframes bounce {
+    0%, 60%, 100% { transform: translateY(0); }
+    30% { transform: translateY(-6px); }
+  }
+  .typing-phase { font-size: 12.5px; color: var(--text-muted); }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    bottom: 90px;
+    left: 50%;
+    transform: translateX(-50%) translateY(20px);
+    background: var(--text);
+    color: #193153;
+    padding: 10px 18px;
+    border-radius: 24px;
+    font-size: 13px;
+    opacity: 0;
+    transition: all 0.25s;
+    z-index: 200;
+    white-space: nowrap;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .toast.error { background: var(--danger); }
+  .toast.success { background: var(--success); }
+
+  /* ── Input bar ── */
+  .input-bar {
+    padding: 18px 32px;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .input-row {
+    display: flex;
+    gap: 10px;
+    align-items: flex-end;
+    max-width: 800px;
+    margin: 0 auto;
+  }
+  .input-wrap {
+    flex: 1;
+    background: var(--surface2);
+    border: 1px solid var(--border-strong);
+    border-radius: 22px;
+    display: flex;
+    align-items: flex-end;
+    padding: 6px 6px 6px 18px;
+    transition: border-color 0.15s;
+  }
+  .input-wrap:focus-within { border-color: var(--accent); }
+
+  #question {
+    flex: 1;
+    border: none;
+    background: transparent;
+    font-size: 14px;
+    font-family: inherit;
+    resize: none;
+    outline: none;
+    min-height: 34px;
+    max-height: 120px;
+    line-height: 1.5;
+    padding: 7px 0;
+    color: var(--text);
+  }
+
+  #send-btn {
+    width: 38px; height: 38px;
+    background: var(--accent);
+    color: #193153;
+    border: none;
+    border-radius: 50%;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    flex-shrink: 0;
+    transition: background 0.15s, transform 0.1s;
+  }
+  #send-btn:hover { background: var(--accent-strong); transform: scale(1.05); }
+  #send-btn:active { transform: scale(0.92); }
+  #send-btn:disabled { background: var(--border-strong); cursor: not-allowed; transform: none; }
+
+  .input-hint {
+    font-size: 11px;
+    color: var(--text-muted);
+    text-align: center;
+    margin-top: 9px;
+  }
+
+  /* ── PDF viewer panel (split-screen) ── */
+  .pdf-panel {
+    width: 0;
+    overflow: hidden;
+    border-left: 1px solid var(--border);
+    background: var(--surface);
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    transition: width 0.2s ease;
+  }
+  .pdf-panel.open { width: 42%; min-width: 360px; }
+  .pdf-panel-header {
+    height: 48px;
+    flex-shrink: 0;
+    display: flex; align-items: center; gap: 8px;
+    padding: 0 14px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface2);
+  }
+  .pdf-panel-header .pdf-title {
+    flex: 1; min-width: 0;
+    font-size: 12.5px; font-weight: 600;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .pdf-panel-header .pdf-page-label { font-size: 11px; color: var(--text-muted); flex-shrink: 0; }
+  .pdf-close {
+    background: none; border: none; cursor: pointer;
+    color: var(--text-muted); font-size: 16px; padding: 2px 6px; flex-shrink: 0;
+  }
+  .pdf-close:hover { color: var(--text); }
+  .pdf-frame-wrap { flex: 1; background: #0a0a0a; }
+  .pdf-frame-wrap iframe { width: 100%; height: 100%; border: none; }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<!-- Header -->
+<header>
+  <a class="brand" href="{{ url_for('index') }}" style="text-decoration:none;color:inherit;">
+    <div class="brand-icon"><img src="{{ url_for('static', filename='img/logo.png') }}" alt="DocuChat logo"></div>
+    <div class="brand-text">
+      <div class="logo">Docu<span>Chat</span></div>
+      <div class="tagline">Ask questions across your PDFs</div>
+    </div>
+  </a>
+  <div class="header-meta">
+    <div class="meta-pill">Model <b>Llama 3.2</b></div>
+    <div class="meta-pill">Embedding <b>MiniLM-L6</b></div>
+    <div class="meta-pill">
+      <div class="dot" id="ollama-dot"></div>
+      <span id="ollama-status">Checking…</span>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+
+  <!-- Sidebar -->
+  <aside>
+    <div class="sidebar-section">
+      <div class="sidebar-label">Upload Document</div>
+      <div class="upload-zone" id="upload-zone">
+        <div class="upload-icon">⬆</div>
+        <p><strong>Click to upload</strong> or drag & drop</p>
+        <div class="upload-sub">PDF files only · max 32MB</div>
+      </div>
+      <input type="file" id="file-input" accept=".pdf">
+      <div class="upload-progress" id="upload-progress">
+        <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+        <div class="progress-text" id="progress-text">Uploading...</div>
+      </div>
+    </div>
+
+    <div class="sidebar-section" style="padding-bottom:8px">
+      <div class="sidebar-label">Documents (<span id="doc-count">0</span>)</div>
+    </div>
+
+    <div class="doc-list" id="doc-list">
+      <div class="empty-docs" id="empty-docs">
+        No documents yet.<br>Upload a PDF to get started.
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main chat -->
+  <div class="chat-area">
+
+    <div class="filter-bar" id="filter-bar">
+      <span>Filtering:</span>
+      <span class="filter-badge" id="filter-name"></span>
+      <button class="clear-filter" onclick="clearFilter()">✕ All docs</button>
+    </div>
+
+    <div class="messages" id="messages">
+      <div class="welcome" id="welcome">
+        <div class="welcome-icon">🧠</div>
+        <h2>Ask anything about your document</h2>
+        <p>Upload a PDF and start asking. Fully local — no API keys, no internet required.</p>
+        <div class="suggested" id="suggested-questions">
+          <button class="suggested-chip" disabled>Summarize this document</button>
+          <button class="suggested-chip" disabled>Explain the methodology</button>
+          <button class="suggested-chip" disabled>What are the key findings?</button>
+          <button class="suggested-chip" disabled>What are the limitations?</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="input-bar">
+      <div class="input-row">
+        <div class="input-wrap">
+          <textarea id="question" placeholder="Ask a question about your documents..." rows="1"></textarea>
+        </div>
+        <button id="send-btn" onclick="sendQuestion()" title="Send">➤</button>
+      </div>
+      <div class="input-hint">Powered by Ollama (llama3.2) · Hybrid BM25 + Semantic Search · Runs 100% locally</div>
+    </div>
+
+  </div>
+
+  <!-- PDF viewer panel -->
+  <div class="pdf-panel" id="pdf-panel">
+    <div class="pdf-panel-header">
+      <div class="pdf-title" id="pdf-title">document.pdf</div>
+      <div class="pdf-page-label" id="pdf-page-label"></div>
+      <button class="pdf-close" onclick="closePdfPanel()" title="Close">✕</button>
+    </div>
+    <div class="pdf-frame-wrap">
+      <iframe id="pdf-frame" src=""></iframe>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+let documents = [];
+let activeFilter = null;
+let lastQuestion = null;
+
+// ── Init ──
+async function init() {
+  await refreshStatus();
+  setInterval(refreshStatus, 10000);
+}
+
+async function refreshStatus() {
+  try {
+    const r = await fetch("/api/status");
+    const data = await r.json();
+    const dot = document.getElementById("ollama-dot");
+    const statusText = document.getElementById("ollama-status");
+
+    if (data.ollama.running && data.ollama.model_available) {
+      dot.className = "dot green";
+      statusText.textContent = "Online";
+    } else if (data.ollama.running) {
+      dot.className = "dot red";
+      statusText.textContent = "Model not found";
+    } else {
+      dot.className = "dot red";
+      statusText.textContent = "Ollama offline";
+    }
+
+    documents = data.documents || [];
+    renderDocs();
+    updateSuggestedQuestions();
+  } catch (e) {
+    document.getElementById("ollama-dot").className = "dot red";
+    document.getElementById("ollama-status").textContent = "Server error";
+  }
+}
+
+function updateSuggestedQuestions() {
+  const chips = document.querySelectorAll(".suggested-chip");
+  const hasDocs = documents.length > 0;
+  chips.forEach(chip => {
+    chip.disabled = !hasDocs;
+    chip.onclick = hasDocs ? () => {
+      document.getElementById("question").value = chip.textContent;
+      sendQuestion();
+    } : null;
+  });
+}
+
+// ── Documents ──
+function renderDocs() {
+  const list = document.getElementById("doc-list");
+  const empty = document.getElementById("empty-docs");
+  const count = document.getElementById("doc-count");
+  count.textContent = documents.length;
+
+  list.querySelectorAll(".doc-card").forEach(el => el.remove());
+
+  if (documents.length === 0) {
+    empty.style.display = "block";
+    return;
+  }
+  empty.style.display = "none";
+
+  documents.forEach(doc => {
+    const item = document.createElement("div");
+    item.className = "doc-card" + (activeFilter === doc.filename ? " active" : "");
+    item.innerHTML = `
+      <div class="doc-card-top">
+        <div class="doc-icon">📄</div>
+        <div class="doc-name" title="${escapeHtml(doc.filename)}">${escapeHtml(doc.filename)}</div>
+        <button class="doc-delete" onclick="deleteDoc(event,'${doc.doc_id}','${escapeHtml(doc.filename)}')" title="Remove">✕</button>
+      </div>
+      <div class="doc-meta-row">
+        <span>${doc.page_count || 0} pages</span>
+        <span>${doc.chunk_count || 0} chunks</span>
+      </div>
+      <div class="doc-badge">● Loaded</div>
+    `;
+    item.addEventListener("click", (e) => {
+      if (!e.target.classList.contains("doc-delete")) {
+        filterByDoc(doc.filename);
+      }
+    });
+    list.appendChild(item);
+  });
+}
+
+function filterByDoc(filename) {
+  if (activeFilter === filename) {
+    clearFilter();
+    return;
+  }
+  activeFilter = filename;
+  document.getElementById("filter-bar").classList.add("visible");
+  document.getElementById("filter-name").textContent = filename;
+  renderDocs();
+}
+
+function clearFilter() {
+  activeFilter = null;
+  document.getElementById("filter-bar").classList.remove("visible");
+  renderDocs();
+}
+
+async function deleteDoc(e, docId, filename) {
+  e.stopPropagation();
+  if (!confirm(`Remove "${filename}" from the index?`)) return;
+  await fetch(`/api/documents/${docId}`, { method: "DELETE" });
+  if (activeFilter === filename) clearFilter();
+  await refreshStatus();
+  showToast(`Removed ${filename}`, "success");
+}
+
+// ── Upload ──
+const uploadZone = document.getElementById("upload-zone");
+const fileInput = document.getElementById("file-input");
+
+uploadZone.addEventListener("click", () => fileInput.click());
+fileInput.addEventListener("change", () => { if (fileInput.files[0]) uploadFile(fileInput.files[0]); });
+
+uploadZone.addEventListener("dragover", (e) => { e.preventDefault(); uploadZone.classList.add("dragover"); });
+uploadZone.addEventListener("dragleave", () => uploadZone.classList.remove("dragover"));
+uploadZone.addEventListener("drop", (e) => {
+  e.preventDefault();
+  uploadZone.classList.remove("dragover");
+  const file = e.dataTransfer.files[0];
+  if (file && file.name.endsWith(".pdf")) uploadFile(file);
+  else showToast("Please drop a PDF file", "error");
+});
+
+function uploadFile(file) {
+  const progress = document.getElementById("upload-progress");
+  const fill = document.getElementById("progress-fill");
+  const text = document.getElementById("progress-text");
+
+  progress.style.display = "block";
+  fill.style.width = "8%";
+  text.textContent = `Uploading ${file.name}...`;
+
+  const formData = new FormData();
+  formData.append("file", file);
+
+  const xhr = new XMLHttpRequest();
+  xhr.open("POST", "/api/upload");
+
+  xhr.upload.onprogress = (e) => {
+    if (e.lengthComputable) {
+      const pct = Math.round((e.loaded / e.total) * 70); // upload = first 70%
+      fill.style.width = Math.max(pct, 8) + "%";
+    }
+  };
+
+  xhr.upload.onload = () => {
+    fill.style.width = "80%";
+    text.textContent = "Extracting and embedding text...";
+  };
+
+  xhr.onload = async () => {
+    let data;
+    try { data = JSON.parse(xhr.responseText); } catch { data = { error: "Unexpected server response" }; }
+
+    fill.style.width = "100%";
+
+    if (xhr.status >= 400 || data.error) {
+      showToast(data.error || "Upload failed", "error");
+      text.textContent = data.error || "Upload failed";
+    } else {
+      text.textContent = `✓ ${data.chunks_indexed} chunks indexed`;
+      showToast(`✓ ${file.name} — ${data.chunks_indexed} chunks indexed`, "success");
+      await refreshStatus();
+      hideWelcome();
+    }
+    setTimeout(() => { progress.style.display = "none"; fill.style.width = "0%"; fileInput.value = ""; }, 2200);
+  };
+
+  xhr.onerror = () => {
+    showToast("Upload failed. Is the server running?", "error");
+    setTimeout(() => { progress.style.display = "none"; fill.style.width = "0%"; fileInput.value = ""; }, 1500);
+  };
+
+  xhr.send(formData);
+}
+
+// ── Chat ──
+function hideWelcome() {
+  const w = document.getElementById("welcome");
+  if (w) w.remove();
+}
+
+function formatTime() {
+  return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+function confClass(pct) {
+  return pct >= 70 ? "conf-high" : pct >= 40 ? "conf-mid" : "conf-low";
+}
+function confLabel(pct) {
+  return pct >= 70 ? "High confidence" : pct >= 40 ? "Medium confidence" : "Low confidence";
+}
+
+function buildMetaHtml(meta, uid) {
+  const cls = confClass(meta.confidence);
+  const sourcesRows = (meta.sources || []).map(s => {
+    const pages = (s.pages && s.pages.length) ? s.pages.join(", ") : "—";
+    const openBtn = s.doc_id
+      ? `<button class="src-open" onclick="openPdfPanel('${s.doc_id}', '${escapeHtml(s.filename).replace(/'/g, "\\'")}', ${s.pages && s.pages.length ? s.pages[0] : 1})">Open</button>`
+      : "";
+    return `<div class="source-row">
+      <span>📄</span>
+      <span class="src-name">${escapeHtml(s.filename)} ${s.pages && s.pages.length ? `· p. ${pages}` : ""}</span>
+      ${openBtn}
+    </div>`;
+  }).join("");
+
+  return `
+    <div class="confidence-row">
+      <span class="confidence-label">Confidence</span>
+      <div class="confidence-track"><div class="confidence-fill ${cls}" style="width:${meta.confidence}%"></div></div>
+      <span class="confidence-tag ${cls}">${meta.confidence}%</span>
+    </div>
+    <button class="sources-toggle" id="src-toggle-${uid}" onclick="toggleSources('${uid}')">
+      <span class="chev">▶</span> ${meta.chunks_used} passage${meta.chunks_used === 1 ? "" : "s"} from ${(meta.sources || []).length} source${(meta.sources || []).length === 1 ? "" : "s"}
+    </button>
+    <div class="sources-list" id="src-list-${uid}">${sourcesRows}</div>
+    <div class="msg-toolbar">
+      <button class="tb-btn" title="Copy" onclick="copyAnswer('${uid}')">⧉ Copy</button>
+      <button class="tb-btn" title="Regenerate" onclick="regenerate()">↻ Regenerate</button>
+      <button class="tb-btn" id="up-${uid}" title="Good answer" onclick="rate('${uid}','up')">👍</button>
+      <button class="tb-btn" id="down-${uid}" title="Bad answer" onclick="rate('${uid}','down')">👎</button>
+    </div>
+  `;
+}
+
+function toggleSources(uid) {
+  document.getElementById(`src-toggle-${uid}`).classList.toggle("open");
+  document.getElementById(`src-list-${uid}`).classList.toggle("open");
+}
+
+function copyAnswer(uid) {
+  const bubble = document.getElementById(`bubble-${uid}`);
+  if (!bubble) return;
+  navigator.clipboard.writeText(bubble.dataset.raw || bubble.textContent).then(() => {
+    showToast("Copied to clipboard", "success");
+  });
+}
+
+function rate(uid, dir) {
+  const up = document.getElementById(`up-${uid}`);
+  const down = document.getElementById(`down-${uid}`);
+  if (dir === "up") {
+    up.classList.toggle("active-up");
+    down.classList.remove("active-down");
+  } else {
+    down.classList.toggle("active-down");
+    up.classList.remove("active-up");
+  }
+}
+
+function regenerate() {
+  if (!lastQuestion) return;
+  document.getElementById("question").value = lastQuestion;
+  sendQuestion();
+}
+
+function addMessage(role, content) {
+  hideWelcome();
+  const messages = document.getElementById("messages");
+  const msg = document.createElement("div");
+  msg.className = `message ${role}`;
+  const avatar = role === "user"
+    ? `<div class="avatar user">You</div>`
+    : `<div class="avatar bot">🤖</div>`;
+  msg.innerHTML = `${avatar}<div class="msg-col">
+    <div class="msg-timestamp">${formatTime()}</div>
+    <div class="bubble">${escapeHtml(content)}</div>
+  </div>`;
+  messages.appendChild(msg);
+  messages.scrollTop = messages.scrollHeight;
+  return msg;
+}
+
+function addStreamingMessage() {
+  hideWelcome();
+  const uid = "m" + Math.random().toString(36).slice(2, 9);
+  const messages = document.getElementById("messages");
+  const msg = document.createElement("div");
+  msg.className = "message assistant";
+  msg.dataset.uid = uid;
+  msg.innerHTML = `<div class="avatar bot">🤖</div><div class="msg-col">
+    <div class="msg-timestamp">${formatTime()}</div>
+    <div class="bubble" id="bubble-${uid}"></div>
+  </div>`;
+  messages.appendChild(msg);
+  messages.scrollTop = messages.scrollHeight;
+  return msg;
+}
+
+function setStreamingMeta(msgEl, meta) {
+  if (!meta || !meta.sources) return;
+  const uid = msgEl.dataset.uid;
+  const bubble = document.getElementById(`bubble-${uid}`);
+  let metaDiv = msgEl.querySelector(".msg-meta");
+  if (!metaDiv) {
+    metaDiv = document.createElement("div");
+    metaDiv.className = "msg-meta";
+    bubble.insertAdjacentElement("afterend", metaDiv);
+  }
+  metaDiv.innerHTML = buildMetaHtml(meta, uid);
+}
+
+function appendStreamingToken(msgEl, text) {
+  const uid = msgEl.dataset.uid;
+  const bubble = document.getElementById(`bubble-${uid}`);
+  bubble.dataset.raw = (bubble.dataset.raw || "") + text;
+  bubble.innerHTML = escapeHtml(bubble.dataset.raw);
+  const messages = document.getElementById("messages");
+  messages.scrollTop = messages.scrollHeight;
+}
+
+const TYPING_PHASES = ["Searching documents…", "Ranking relevant passages…", "Generating answer…"];
+let typingPhaseTimer = null;
+
+function addTyping() {
+  const messages = document.getElementById("messages");
+  const msg = document.createElement("div");
+  msg.className = "message assistant";
+  msg.id = "typing-msg";
+  msg.innerHTML = `<div class="avatar bot">🤖</div><div class="msg-col"><div class="bubble typing-bubble">
+    <div class="typing"><span></span><span></span><span></span></div>
+    <span class="typing-phase" id="typing-phase">${TYPING_PHASES[0]}</span>
+  </div></div>`;
+  messages.appendChild(msg);
+  messages.scrollTop = messages.scrollHeight;
+
+  let phaseIdx = 0;
+  typingPhaseTimer = setInterval(() => {
+    phaseIdx = (phaseIdx + 1) % TYPING_PHASES.length;
+    const el = document.getElementById("typing-phase");
+    if (el) el.textContent = TYPING_PHASES[phaseIdx];
+  }, 900);
+}
+
+function removeTyping() {
+  const t = document.getElementById("typing-msg");
+  if (t) t.remove();
+  if (typingPhaseTimer) { clearInterval(typingPhaseTimer); typingPhaseTimer = null; }
+}
+
+async function sendQuestion() {
+  const input = document.getElementById("question");
+  const question = input.value.trim();
+  if (!question) return;
+
+  lastQuestion = question;
+  input.value = "";
+  input.style.height = "auto";
+  document.getElementById("send-btn").disabled = true;
+
+  addMessage("user", question);
+  addTyping();
+
+  try {
+    const r = await fetch("/api/ask/stream", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question, source_filter: activeFilter })
+    });
+
+    if (!r.ok || !r.body) {
+      removeTyping();
+      addMessage("assistant", "Connection error. Make sure the Flask server is running.");
+      return;
+    }
+
+    removeTyping();
+    const msgEl = addStreamingMessage();
+    let receivedAnyToken = false;
+
+    const reader = r.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      let lines = buffer.split("\n");
+      buffer = lines.pop();
+
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        let event;
+        try { event = JSON.parse(line); } catch { continue; }
+        if (event.type === "meta") {
+          setStreamingMeta(msgEl, event);
+        } else if (event.type === "token") {
+          receivedAnyToken = true;
+          appendStreamingToken(msgEl, event.text);
+        } else if (event.type === "error") {
+          receivedAnyToken = true;
+          appendStreamingToken(msgEl, "Error: " + event.text);
+        }
+      }
+    }
+
+    if (!receivedAnyToken) {
+      appendStreamingToken(msgEl, "Error: No response received from the server. Check that Ollama is running and the model is pulled.");
+    }
+  } catch (e) {
+    removeTyping();
+    addMessage("assistant", "Connection error. Make sure the Flask server is running.");
+  } finally {
+    document.getElementById("send-btn").disabled = false;
+    input.focus();
+  }
+}
+
+// ── PDF viewer panel ──
+function openPdfPanel(docId, filename, page) {
+  const panel = document.getElementById("pdf-panel");
+  const frame = document.getElementById("pdf-frame");
+  const title = document.getElementById("pdf-title");
+  const pageLabel = document.getElementById("pdf-page-label");
+
+  title.textContent = filename;
+  pageLabel.textContent = page ? `Page ${page}` : "";
+  frame.src = `/api/documents/${docId}/file#page=${page || 1}`;
+  panel.classList.add("open");
+}
+
+function closePdfPanel() {
+  document.getElementById("pdf-panel").classList.remove("open");
+  document.getElementById("pdf-frame").src = "";
+}
+
+// ── Helpers ──
+function escapeHtml(str) {
+  return String(str).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/\n/g,"<br>");
+}
+
+function showToast(msg, type = "") {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.className = "toast show " + type;
+  setTimeout(() => t.className = "toast", 3000);
+}
+
+// Auto-resize textarea + Enter to send
+const textarea = document.getElementById("question");
+textarea.addEventListener("input", () => {
+  textarea.style.height = "auto";
+  textarea.style.height = Math.min(textarea.scrollHeight, 120) + "px";
+});
+textarea.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    sendQuestion();
+  }
+});
+
+init();
+</script>
+</body>
+</html>
