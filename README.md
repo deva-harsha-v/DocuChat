@@ -70,15 +70,6 @@ Open http://localhost:5000 in your browser.
 
 ---
 
-## Resume bullet points
-
-> **DocuChat — RAG-powered document Q&A** · [github link]
-> *Full-Stack AI · Flask, ChromaDB, sentence-transformers, BM25, Ollama*
-> — Built end-to-end local RAG pipeline with hybrid BM25 + semantic search over the full corpus; re-ranks top-k chunks before LLM generation, achieving higher answer relevance than pure vector retrieval
-> — Zero-API-cost architecture using Ollama (llama3.2) + sentence-transformers; supports multi-doc querying with per-source/page filtering, confidence scoring from cosine similarity distances, and token-level streaming responses
-
----
-
 ## Project structure
 ```
 docuchat/
