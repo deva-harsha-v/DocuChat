@@ -84,7 +84,7 @@ def query():
         return jsonify({"error": "No question provided"}), 400
 
     try:
-        result = ask(question, top_k=5, source_filter=source_filter)
+        result = ask(question, top_k=3, source_filter=source_filter)
         return jsonify(result)
     except Exception as e:
         return jsonify({"error": str(e)}), 500
@@ -104,7 +104,7 @@ def query_stream():
 
     def generate():
         try:
-            for event in ask_stream(question, top_k=5, source_filter=source_filter):
+            for event in ask_stream(question, top_k=3, source_filter=source_filter):
                 yield json.dumps(event) + "\n"
         except Exception as e:
             yield json.dumps({"type": "error", "text": str(e)}) + "\n"

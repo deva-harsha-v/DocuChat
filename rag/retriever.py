@@ -18,7 +18,8 @@ def ask_ollama(prompt):
         response = requests.post(OLLAMA_URL, json={
             "model": OLLAMA_MODEL,
             "prompt": prompt,
-            "stream": False
+            "stream": False,
+            "keep_alive": "30m"
         }, timeout=120)
         response.raise_for_status()
         body = response.json()
@@ -45,7 +46,8 @@ def stream_ollama(prompt):
         with requests.post(OLLAMA_URL, json={
             "model": OLLAMA_MODEL,
             "prompt": prompt,
-            "stream": True
+            "stream": True,
+            "keep_alive": "30m"
         }, timeout=120, stream=True) as response:
             response.raise_for_status()
             got_any_token = False
