@@ -1,5 +1,6 @@
 import fitz  # pymupdf
 import re
+import textwrap
 from rag.shared import get_embedding_model, get_collection
 
 model = get_embedding_model()
@@ -17,42 +18,29 @@ def _split_sentences(text):
 
 def chunk_text(text, chunk_size=500, overlap=100):
     """
-    Split text into overlapping chunks along sentence boundaries where possible,
-    so chunks don't get cut mid-sentence/mid-word. Falls back to hard character
-    slicing only for single sentences longer than chunk_size.
+    Split text into overlapping chunks along sentence boundaries. Long
+    sentences are wrapped between words, and the overlap keeps whole words.
+    Only a single word longer than the limit is ever cut.
     """
-    sentences = _split_sentences(text)
-    if not sentences:
-        return []
+    limit = max(1, chunk_size - overlap - 1)
+    units = []
+    for sentence in _split_sentences(text):
+        units.extend(textwrap.wrap(sentence, limit, break_on_hyphens=False))
 
-    chunks = []
-    current = []
-    current_len = 0
-
-    for sentence in sentences:
-        if len(sentence) > chunk_size:
-            if current:
-                chunks.append(" ".join(current))
-                current, current_len = [], 0
-            for start in range(0, len(sentence), chunk_size - overlap):
-                piece = sentence[start:start + chunk_size].strip()
-                if piece:
-                    chunks.append(piece)
-            continue
-
-        if current_len + len(sentence) + 1 > chunk_size and current:
-            chunks.append(" ".join(current))
-            overlap_text = " ".join(current)[-overlap:]
-            current = [overlap_text, sentence] if overlap_text else [sentence]
-            current_len = sum(len(s) for s in current) + len(current)
-        else:
-            current.append(sentence)
-            current_len += len(sentence) + 1
+    chunks, current = [], ""
+    for unit in units:
+        if current and len(current) + 1 + len(unit) > chunk_size:
+            chunks.append(current)
+            tail = current[-overlap:] if overlap else ""
+            # Drop a partial first word from the overlap
+            if current[-overlap - 1:-overlap] not in ("", " "):
+                tail = tail.partition(" ")[2]
+            current = tail
+        current = f"{current} {unit}".strip()
 
     if current:
-        chunks.append(" ".join(current))
-
-    return [c.strip() for c in chunks if c.strip()]
+        chunks.append(current)
+    return chunks
 
 
 def ingest_pdf(filepath, doc_id, filename):

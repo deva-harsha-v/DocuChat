@@ -1,5 +1,7 @@
 import requests
 import json
+import re
+import numpy as np
 from rank_bm25 import BM25Okapi
 from rag.shared import get_embedding_model, get_collection
 
@@ -83,16 +85,28 @@ def stream_ollama(prompt):
         yield f"Error communicating with Ollama: {str(e)}"
 
 
+def _tokenize(text):
+    """Lowercase words without surrounding punctuation; keeps values like 3.2."""
+    return re.findall(r"\w+(?:\.\w+)*", text.lower())
+
+
+def _cosine_similarity(a, b):
+    """Compute cosine similarity between two 1D vectors."""
+    a_arr = np.asarray(a, dtype=float)
+    b_arr = np.asarray(b, dtype=float)
+    denom = float(np.linalg.norm(a_arr) * np.linalg.norm(b_arr))
+    if denom == 0.0:
+        return 0.0
+    return float(np.dot(a_arr, b_arr) / denom)
+
+
 def hybrid_search(question, top_k=5, source_filter=None):
     """
     Hybrid search: combine vector similarity + BM25 keyword search.
 
-    Fix vs. original: BM25 now runs over the FULL corpus (or full filtered
-    set, if source_filter is given) rather than only over whatever the
-    vector search already returned. Previously a chunk that was a strong
-    keyword match but a weak embedding match could never surface, since it
-    was discarded before BM25 even ran. Now both retrieval methods search
-    independently and their candidate sets are merged before re-ranking.
+    Both retrieval methods search independently (vector search + full-corpus
+    BM25), their candidate sets are merged, and every candidate is scored with
+    its true cosine similarity and normalized BM25 score.
     """
     where_filter = {"source": source_filter} if source_filter else None
 
@@ -102,30 +116,31 @@ def hybrid_search(question, top_k=5, source_filter=None):
         query_embeddings=[query_embedding],
         n_results=min(top_k * 3, 20),
         where=where_filter,
-        include=["documents", "metadatas", "distances"]
+        include=["documents", "metadatas"]
     )
 
     vec_ids = vector_results["ids"][0] if vector_results.get("ids") else []
-    vec_docs = vector_results["documents"][0] if vector_results["documents"] else []
-    vec_metas = vector_results["metadatas"][0] if vector_results["metadatas"] else []
-    vec_distances = vector_results["distances"][0] if vector_results["distances"] else []
+    vec_docs = vector_results["documents"][0] if vector_results.get("documents") else []
+    vec_metas = vector_results["metadatas"][0] if vector_results.get("metadatas") else []
 
     # --- BM25 over the full (filtered) corpus, independent of vector results ---
-    corpus = collection.get(where=where_filter, include=["documents", "metadatas"])
+    corpus = collection.get(where=where_filter, include=["documents", "metadatas", "embeddings"])
     corpus_ids = corpus.get("ids", [])
     corpus_docs = corpus.get("documents", [])
     corpus_metas = corpus.get("metadatas", [])
+    corpus_embeddings = corpus.get("embeddings", [])
 
     if not corpus_ids:
         return [], [], 0.0
 
-    tokenized_corpus = [doc.lower().split() for doc in corpus_docs]
+    tokenized_corpus = [_tokenize(doc) for doc in corpus_docs]
     bm25 = BM25Okapi(tokenized_corpus)
-    bm25_scores = bm25.get_scores(question.lower().split())
+    bm25_scores = bm25.get_scores(_tokenize(question))
 
     bm25_by_id = dict(zip(corpus_ids, bm25_scores))
     docs_by_id = dict(zip(corpus_ids, corpus_docs))
     metas_by_id = dict(zip(corpus_ids, corpus_metas))
+    emb_by_id = dict(zip(corpus_ids, corpus_embeddings))
     vec_docs_by_id = dict(zip(vec_ids, vec_docs))
     vec_metas_by_id = dict(zip(vec_ids, vec_metas))
 
@@ -135,26 +150,18 @@ def hybrid_search(question, top_k=5, source_filter=None):
 
     candidate_ids = list(dict.fromkeys(list(vec_ids) + bm25_top_ids))
 
-    distance_by_id = dict(zip(vec_ids, vec_distances))
-    max_dist = max(distance_by_id.values()) if distance_by_id else 1.0
-    max_dist = max_dist if max_dist > 0 else 1.0
-
     max_bm25 = max(bm25_by_id.values()) if bm25_by_id and max(bm25_by_id.values()) > 0 else 1.0
 
     scored = []
     for cid in candidate_ids:
-        if cid in distance_by_id:
-            vector_score = 1 - (distance_by_id[cid] / max_dist)
-        else:
-            # Found only via BM25: neutral vector score instead of 0,
-            # so it isn't unfairly penalized for not being in the vector top-N.
-            vector_score = 0.5
+        similarity = _cosine_similarity(query_embedding, emb_by_id[cid])
+        vector_score = max(0.0, similarity)
         bm25_score = bm25_by_id.get(cid, 0.0) / max_bm25
         combined = 0.6 * vector_score + 0.4 * bm25_score
 
         doc_text = docs_by_id.get(cid, vec_docs_by_id.get(cid))
         meta = metas_by_id.get(cid, vec_metas_by_id.get(cid))
-        dist = distance_by_id.get(cid, max_dist)
+        dist = 1.0 - similarity
         scored.append((combined, doc_text, meta, dist))
 
     scored.sort(key=lambda x: x[0], reverse=True)
